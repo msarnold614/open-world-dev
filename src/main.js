@@ -1,20 +1,30 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 async function init() {
   await RAPIER.init();
 
   // --- Scene & Renderer ---
   const canvas = document.getElementById('game');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera()));
+  const fxaaPass = new ShaderPass(FXAAShader);
+  composer.addPass(fxaaPass);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x87ceeb);
   scene.fog = new THREE.Fog(0x87ceeb, 45, 110);
+  // Replace the temporary composer pass scene/camera with the live game scene below.
 
   const camera = new THREE.PerspectiveCamera(
     65,
@@ -22,6 +32,47 @@ async function init() {
     0.1,
     200
   );
+  composer.passes[0].scene = scene;
+  composer.passes[0].camera = camera;
+
+  const pmremGenerator = new THREE.PMREMGenerator(renderer);
+  pmremGenerator.compileEquirectangularShader();
+  const rgbeLoader = new RGBELoader();
+  const skyCache = new Map();
+  const skyAssets = {
+    day: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_05_puresky_1k.hdr',
+    night: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_night_puresky_1k.hdr'
+  };
+  let skyMode = 'day';
+  async function setSky(mode) {
+    const selected = skyAssets[mode] ? mode : 'day';
+    skyMode = selected;
+    try {
+      let sky = skyCache.get(selected);
+      if (!sky) {
+        const hdr = await rgbeLoader.loadAsync(skyAssets[selected]);
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        const environment = pmremGenerator.fromEquirectangular(hdr).texture;
+        sky = { hdr, environment };
+        skyCache.set(selected, sky);
+      }
+      if (skyMode !== selected) return;
+      scene.background = sky.hdr;
+      scene.environment = sky.environment;
+      hemiLight.intensity = selected === 'day' ? 0.7 : 0.22;
+      hemiLight.color.set(selected === 'day' ? 0xdbeafe : 0x9bb8e8);
+      hemiLight.groundColor.set(selected === 'day' ? 0x4b5563 : 0x101827);
+      sunLight.color.set(selected === 'day' ? 0xfff7e6 : 0x9bb8ff);
+      sunLight.intensity = selected === 'day' ? 2.2 : 0.22;
+      sunLight.position.set(selected === 'day' ? 16 : -8, selected === 'day' ? 24 : 12, 14);
+      sunLight.shadow.needsUpdate = true;
+    } catch (error) {
+      console.error(`Unable to load ${selected} Poly Haven HDRI:`, error);
+      scene.background = new THREE.Color(selected === 'day' ? 0x87ceeb : 0x071225);
+      scene.environment = null;
+    }
+  }
+  setSky('day');
 
   // --- Lighting (Sunlight + Soft Shadows) ---
   const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.7);
@@ -61,17 +112,6 @@ async function init() {
   planeMesh.position.set(0, -PLANE_THICKNESS / 2, 0);
   planeMesh.receiveShadow = true;
   scene.add(planeMesh);
-
-  const grid = new THREE.GridHelper(PLANE_SIZE, 20, 0x3b4d3b, 0x526b52);
-  // Lift the grid clear of the ground top face to prevent depth-buffer
-  // fighting while the camera moves. Avoid transparent blending shimmer.
-  grid.position.y = 0.035;
-  grid.material.transparent = false;
-  grid.material.opacity = 1;
-  grid.material.depthWrite = false;
-  grid.material.depthTest = true;
-  grid.material.toneMapped = false;
-  scene.add(grid);
 
   const groundBody = world.createRigidBody(
     RAPIER.RigidBodyDesc.fixed().setTranslation(0, -PLANE_THICKNESS / 2, 0)
@@ -126,6 +166,8 @@ async function init() {
   const graphicsPanel = document.getElementById('graphics-panel');
   const qualitySelect = document.getElementById('graphics-quality');
   const shadowsToggle = document.getElementById('graphics-shadows');
+  const antialiasToggle = document.getElementById('graphics-antialias');
+  const skySelect = document.getElementById('graphics-sky');
   const debugPanel = document.getElementById('debug-panel');
   const dbgCam = document.getElementById('dbg-cam');
   const dbgPos = document.getElementById('dbg-pos');
@@ -142,6 +184,7 @@ async function init() {
   let graphicsOpen = false;
   let graphicsQuality = qualitySelect.value;
   let shadowsEnabled = shadowsToggle.checked;
+  let antialiasEnabled = antialiasToggle.checked;
   let respawnCount = 0;
   let playerYaw = 0;
   let orbitYaw = 0;
@@ -172,6 +215,10 @@ async function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = shadowsEnabled;
+    fxaaPass.enabled = antialiasEnabled;
+    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
+    composer.setSize(window.innerWidth, window.innerHeight);
+    fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * renderer.getPixelRatio()), 1 / (window.innerHeight * renderer.getPixelRatio()));
     sunLight.castShadow = shadowsEnabled;
     sunLight.shadow.radius = preset.shadowRadius;
     if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
@@ -194,6 +241,11 @@ async function init() {
     shadowsEnabled = shadowsToggle.checked;
     applyGraphicsSettings();
   });
+  antialiasToggle.addEventListener('change', () => {
+    antialiasEnabled = antialiasToggle.checked;
+    applyGraphicsSettings();
+  });
+  skySelect.addEventListener('change', () => setSky(skySelect.value));
   applyGraphicsSettings();
 
   debugToggle.addEventListener('click', () => {
@@ -327,6 +379,8 @@ async function init() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    fxaaPass.material.uniforms.resolution.value.set(1 / (window.innerWidth * renderer.getPixelRatio()), 1 / (window.innerHeight * renderer.getPixelRatio()));
   });
 
   // --- Helpers ---
@@ -502,7 +556,7 @@ async function init() {
       dbgGnd.textContent = isGrounded ? 'true' : 'false';
     }
 
-    renderer.render(scene, camera);
+    composer.render();
   }
 
   animate();
