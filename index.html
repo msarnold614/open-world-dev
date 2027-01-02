@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Open World Dev</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <!-- FPS & HUD -->
+    <div id="hud">
+      <div id="fps">FPS: --</div>
+      <select id="camera-mode" aria-label="Camera mode">
+        <option value="third-person-chase">Third Person Chase</option>
+        <option value="third-person-orbit">Third Person Orbit</option>
+        <option value="first-person">First Person</option>
+        <option value="chase">Chase</option>
+      </select>
+      <button id="debug-toggle" type="button">Debug</button>
+    </div>
+
+    <!-- Debugger Panel -->
+    <div id="debug-panel" hidden>
+      <div><strong>Camera:</strong> <span id="dbg-cam">-</span></div>
+      <div><strong>Pos:</strong> <span id="dbg-pos">-</span></div>
+      <div><strong>Vel:</strong> <span id="dbg-vel">-</span></div>
+      <div><strong>Speed:</strong> <span id="dbg-spd">-</span></div>
+      <div><strong>Grounded:</strong> <span id="dbg-gnd">-</span></div>
+      <div><strong>Respawns:</strong> <span id="dbg-rsp">0</span></div>
+      <label class="dbg-row">
+        <input type="checkbox" id="dbg-wire" checked />
+        Physics Wireframe
+      </label>
+      <button id="dbg-reset" type="button">Respawn Now</button>
+    </div>
+
+    <!-- Mobile Controls -->
+    <div id="joystick-zone" aria-label="Move joystick">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+    </div>
+
+    <button id="jump-btn" type="button" aria-label="Jump">JUMP</button>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,453 @@
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+
+async function init() {
+  await RAPIER.init();
+
+  // --- Scene & Renderer ---
+  const canvas = document.getElementById('game');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 45, 110);
+
+  const camera = new THREE.PerspectiveCamera(
+    65,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    200
+  );
+
+  // --- Lighting (Sunlight + Soft Shadows) ---
+  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.7);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.2);
+  sunLight.position.set(16, 24, 14);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 70;
+  sunLight.shadow.camera.left = -25;
+  sunLight.shadow.camera.right = 25;
+  sunLight.shadow.camera.top = 25;
+  sunLight.shadow.camera.bottom = -25;
+  sunLight.shadow.radius = 4;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  // --- Physics World ---
+  const world = new RAPIER.World({ x: 0, y: -20, z: 0 });
+
+  // --- Flat Plane ---
+  const PLANE_SIZE = 40;
+  const PLANE_THICKNESS = 0.5;
+
+  const planeMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(PLANE_SIZE, PLANE_THICKNESS, PLANE_SIZE),
+    new THREE.MeshStandardMaterial({ color: 0x6b8e6b, roughness: 0.9, metalness: 0.0 })
+  );
+  planeMesh.position.set(0, -PLANE_THICKNESS / 2, 0);
+  planeMesh.receiveShadow = true;
+  scene.add(planeMesh);
+
+  const grid = new THREE.GridHelper(PLANE_SIZE, 20, 0x3b4d3b, 0x526b52);
+  grid.position.y = 0.01;
+  scene.add(grid);
+
+  const groundBody = world.createRigidBody(
+    RAPIER.RigidBodyDesc.fixed().setTranslation(0, -PLANE_THICKNESS / 2, 0)
+  );
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(PLANE_SIZE / 2, PLANE_THICKNESS / 2, PLANE_SIZE / 2).setFriction(0.8),
+    groundBody
+  );
+
+  // --- Placeholder Capsule ---
+  const CAP_RADIUS = 0.4;
+  const CAP_HALF_HEIGHT = 0.5; // Total height = 2*0.5 + 2*0.4 = 1.8
+  const SPAWN = { x: 0, y: 3, z: 0 };
+
+  const playerGroup = new THREE.Group();
+  const capsuleMesh = new THREE.Mesh(
+    new THREE.CapsuleGeometry(CAP_RADIUS, CAP_HALF_HEIGHT * 2, 8, 16),
+    new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.45, metalness: 0.1 })
+  );
+  capsuleMesh.castShadow = true;
+  capsuleMesh.receiveShadow = true;
+  playerGroup.add(capsuleMesh);
+
+  // Simple visor to indicate forward direction (-Z in local space)
+  const visor = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.18, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 })
+  );
+  visor.position.set(0, 0.45, -CAP_RADIUS + 0.03);
+  visor.castShadow = true;
+  playerGroup.add(visor);
+  scene.add(playerGroup);
+
+  // Keep camera reference attached conceptually via transform sync / modes
+  const playerBody = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(SPAWN.x, SPAWN.y, SPAWN.z)
+      .lockRotations()
+      .setLinearDamping(0.5)
+  );
+  const playerCollider = world.createCollider(
+    RAPIER.ColliderDesc.capsule(CAP_HALF_HEIGHT, CAP_RADIUS).setFriction(0.0).setRestitution(0.0),
+    playerBody
+  );
+
+  // --- Rapier Debug Wireframe ---
+  const debugLines = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xffffff, vertexColors: true })
+  );
+  debugLines.frustumCulled = false;
+  debugLines.visible = false;
+  scene.add(debugLines);
+
+  // --- UI References ---
+  const fpsEl = document.getElementById('fps');
+  const camSelect = document.getElementById('camera-mode');
+  const debugToggle = document.getElementById('debug-toggle');
+  const debugPanel = document.getElementById('debug-panel');
+  const dbgCam = document.getElementById('dbg-cam');
+  const dbgPos = document.getElementById('dbg-pos');
+  const dbgVel = document.getElementById('dbg-vel');
+  const dbgSpd = document.getElementById('dbg-spd');
+  const dbgGnd = document.getElementById('dbg-gnd');
+  const dbgRsp = document.getElementById('dbg-rsp');
+  const dbgWire = document.getElementById('dbg-wire');
+  const dbgReset = document.getElementById('dbg-reset');
+
+  // --- State ---
+  let cameraMode = camSelect.value;
+  let debugOpen = false;
+  let respawnCount = 0;
+  let playerYaw = 0;
+  let orbitYaw = 0;
+  let orbitPitch = 0.35;
+  let fpPitch = 0;
+  let isGrounded = false;
+  let jumpQueued = false;
+
+  const MAX_SPEED = 9;
+  const JUMP_SPEED = 8.5;
+  const RESPAWN_Y = -10;
+
+  camSelect.addEventListener('change', () => {
+    cameraMode = camSelect.value;
+    if (cameraMode === 'third-person-orbit') {
+      orbitYaw = playerYaw;
+    }
+  });
+
+  debugToggle.addEventListener('click', () => {
+    debugOpen = !debugOpen;
+    debugPanel.hidden = !debugOpen;
+    debugLines.visible = debugOpen && dbgWire.checked;
+  });
+
+  dbgWire.addEventListener('change', () => {
+    debugLines.visible = debugOpen && dbgWire.checked;
+  });
+
+  function respawn() {
+    playerBody.setTranslation(SPAWN, true);
+    playerBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    respawnCount += 1;
+    dbgRsp.textContent = String(respawnCount);
+  }
+
+  dbgReset.addEventListener('click', respawn);
+
+  // --- Mobile Analog Joystick ---
+  const joystickZone = document.getElementById('joystick-zone');
+  const joystickKnob = document.getElementById('joystick-knob');
+  const joyInput = { x: 0, y: 0, active: false, pointerId: null };
+  const JOY_MAX_RADIUS = 46;
+
+  function updateJoystick(clientX, clientY) {
+    const rect = joystickZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_RADIUS) {
+      dx = (dx / dist) * JOY_MAX_RADIUS;
+      dy = (dy / dist) * JOY_MAX_RADIUS;
+    }
+    joystickKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    joyInput.x = dx / JOY_MAX_RADIUS;
+    joyInput.y = dy / JOY_MAX_RADIUS;
+  }
+
+  function resetJoystick() {
+    joyInput.active = false;
+    joyInput.pointerId = null;
+    joyInput.x = 0;
+    joyInput.y = 0;
+    joystickKnob.style.transform = 'translate(-50%, -50%)';
+  }
+
+  joystickZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    joyInput.active = true;
+    joyInput.pointerId = e.pointerId;
+    joystickZone.setPointerCapture(e.pointerId);
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joystickZone.addEventListener('pointermove', (e) => {
+    if (!joyInput.active || e.pointerId !== joyInput.pointerId) return;
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joystickZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId === joyInput.pointerId) resetJoystick();
+  });
+  joystickZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === joyInput.pointerId) resetJoystick();
+  });
+
+  // --- Jump Button ---
+  const jumpBtn = document.getElementById('jump-btn');
+  jumpBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    jumpBtn.classList.add('active');
+    jumpQueued = true;
+  });
+  const releaseJump = () => jumpBtn.classList.remove('active');
+  jumpBtn.addEventListener('pointerup', releaseJump);
+  jumpBtn.addEventListener('pointercancel', releaseJump);
+  jumpBtn.addEventListener('pointerleave', releaseJump);
+
+  // --- Keyboard & Pointer Look Controls ---
+  const keys = new Set();
+  window.addEventListener('keydown', (e) => {
+    keys.add(e.code);
+    if (e.code === 'Space') jumpQueued = true;
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+  let lookPointerId = null;
+  let lastLookX = 0;
+  let lastLookY = 0;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (lookPointerId !== null) return;
+    lookPointerId = e.pointerId;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookPointerId) return;
+    const dx = e.clientX - lastLookX;
+    const dy = e.clientY - lastLookY;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+
+    const sensitivity = 0.006;
+    if (cameraMode === 'third-person-orbit') {
+      orbitYaw -= dx * sensitivity;
+      orbitPitch = THREE.MathUtils.clamp(orbitPitch + dy * sensitivity, 0.08, 1.35);
+    } else if (cameraMode === 'first-person') {
+      playerYaw -= dx * sensitivity;
+      fpPitch = THREE.MathUtils.clamp(fpPitch - dy * sensitivity, -1.2, 1.2);
+    } else {
+      playerYaw -= dx * sensitivity;
+    }
+  });
+
+  const endLook = (e) => {
+    if (e.pointerId === lookPointerId) lookPointerId = null;
+  };
+  canvas.addEventListener('pointerup', endLook);
+  canvas.addEventListener('pointercancel', endLook);
+
+  // --- Resize ---
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // --- Helpers ---
+  const camTargetPos = new THREE.Vector3();
+  const camLookAt = new THREE.Vector3();
+  const chaseCamPos = new THREE.Vector3(0, 5, 10);
+  const clock = new THREE.Clock();
+  let frameCount = 0;
+  let fpsTimer = 0;
+
+  function checkGrounded(pos) {
+    const rayOrigin = { x: pos.x, y: pos.y, z: pos.z };
+    const rayDir = { x: 0, y: -1, z: 0 };
+    const ray = new RAPIER.Ray(rayOrigin, rayDir);
+    const maxToi = CAP_HALF_HEIGHT + CAP_RADIUS + 0.12;
+    const hit = world.castRay(ray, maxToi, true, undefined, undefined, playerCollider);
+    return hit !== null;
+  }
+
+  function updateCamera(pos, dt) {
+    const headPos = camLookAt.set(pos.x, pos.y + 0.5, pos.z);
+
+    if (cameraMode === 'first-person') {
+      capsuleMesh.visible = false;
+      visor.visible = false;
+      const forwardX = -Math.sin(playerYaw) * Math.cos(fpPitch);
+      const forwardY = Math.sin(fpPitch);
+      const forwardZ = -Math.cos(playerYaw) * Math.cos(fpPitch);
+      camera.position.set(pos.x, pos.y + 0.55, pos.z);
+      camera.lookAt(
+        camera.position.x + forwardX,
+        camera.position.y + forwardY,
+        camera.position.z + forwardZ
+      );
+      return;
+    }
+
+    capsuleMesh.visible = true;
+    visor.visible = true;
+
+    if (cameraMode === 'third-person-orbit') {
+      const dist = 7.5;
+      const hDist = Math.cos(orbitPitch) * dist;
+      const vDist = Math.sin(orbitPitch) * dist;
+      camTargetPos.set(
+        pos.x + Math.sin(orbitYaw) * hDist,
+        pos.y + 1.0 + vDist,
+        pos.z + Math.cos(orbitYaw) * hDist
+      );
+      camera.position.lerp(camTargetPos, Math.min(1, dt * 12));
+      camera.lookAt(headPos);
+    } else if (cameraMode === 'third-person-chase') {
+      const dist = 5.5;
+      camTargetPos.set(
+        pos.x + Math.sin(playerYaw) * dist,
+        pos.y + 2.8,
+        pos.z + Math.cos(playerYaw) * dist
+      );
+      camera.position.lerp(camTargetPos, Math.min(1, dt * 10));
+      camera.lookAt(pos.x, pos.y + 0.6, pos.z);
+    } else {
+      // 'chase': wider, smoother spring-lag trailing camera
+      const dist = 9.0;
+      camTargetPos.set(
+        pos.x + Math.sin(playerYaw) * dist,
+        pos.y + 4.4,
+        pos.z + Math.cos(playerYaw) * dist
+      );
+      chaseCamPos.lerp(camTargetPos, Math.min(1, dt * 4.5));
+      camera.position.copy(chaseCamPos);
+      camera.lookAt(pos.x, pos.y + 0.4, pos.z);
+    }
+  }
+
+  // --- Main Loop ---
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    // Collect movement input (analog joystick + keyboard)
+    let inputX = joyInput.x;
+    let inputY = joyInput.y;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) inputX -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) inputX += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) inputY -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) inputY += 1;
+
+    const mag = Math.hypot(inputX, inputY);
+    if (mag > 1) {
+      inputX /= mag;
+      inputY /= mag;
+    }
+    const analogScale = Math.min(mag, 1);
+
+    // Movement relative to active camera yaw
+    const refYaw = cameraMode === 'third-person-orbit' ? orbitYaw : playerYaw;
+    const sinY = Math.sin(refYaw);
+    const cosY = Math.cos(refYaw);
+    const moveX = (inputX * cosY + inputY * sinY) * MAX_SPEED;
+    const moveZ = (-inputX * sinY + inputY * cosY) * MAX_SPEED;
+
+    const currentPos = playerBody.translation();
+    const currentVel = playerBody.linvel();
+    isGrounded = checkGrounded(currentPos);
+
+    let velY = currentVel.y;
+    if (jumpQueued) {
+      if (isGrounded) {
+        velY = JUMP_SPEED;
+      }
+      jumpQueued = false;
+    }
+
+    playerBody.setLinvel({ x: moveX, y: velY, z: moveZ }, true);
+
+    // Turn capsule to face travel direction when moving in orbit mode
+    if (analogScale > 0.08 && cameraMode === 'third-person-orbit') {
+      playerYaw = Math.atan2(-moveX, -moveZ);
+    }
+
+    // Step physics
+    world.timestep = dt;
+    world.step();
+
+    // Sync visuals
+    const pos = playerBody.translation();
+    const vel = playerBody.linvel();
+
+    if (pos.y < RESPAWN_Y) {
+      respawn();
+    }
+
+    const syncedPos = playerBody.translation();
+    playerGroup.position.set(syncedPos.x, syncedPos.y, syncedPos.z);
+    playerGroup.rotation.y = playerYaw;
+
+    updateCamera(syncedPos, dt);
+
+    // Update Rapier debug wireframe when enabled
+    if (debugOpen && dbgWire.checked) {
+      const { vertices, colors } = world.debugRender();
+      debugLines.geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+      debugLines.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    }
+
+    // Update FPS & debug readout
+    frameCount += 1;
+    fpsTimer += dt;
+    if (fpsTimer >= 0.4) {
+      const fps = Math.round(frameCount / fpsTimer);
+      fpsEl.textContent = `FPS: ${fps}`;
+      frameCount = 0;
+      fpsTimer = 0;
+    }
+
+    if (debugOpen) {
+      dbgCam.textContent = cameraMode;
+      dbgPos.textContent = `${syncedPos.x.toFixed(2)}, ${syncedPos.y.toFixed(2)}, ${syncedPos.z.toFixed(2)}`;
+      dbgVel.textContent = `${vel.x.toFixed(2)}, ${vel.y.toFixed(2)}, ${vel.z.toFixed(2)}`;
+      dbgSpd.textContent = `${Math.hypot(vel.x, vel.z).toFixed(2)} m/s`;
+      dbgGnd.textContent = isGrounded ? 'true' : 'false';
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+}
+
+init().catch((err) => {
+  console.error('Failed to initialize game:', err);
+});
