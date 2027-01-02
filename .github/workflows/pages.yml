@@ -18,12 +18,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          # Resolve the branch name rather than the event's commit SHA.
-          # This also avoids checkout failures with repositories using SHA-256 object IDs.
-          ref: main
+      - name: Checkout SHA-256 repository
+        run: |
+          git init --object-format=sha256
+          git remote add origin https://github.com/msarnold614/open-world-dev.git
+          git fetch --depth=1 origin main
+          git checkout -B main FETCH_HEAD
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
