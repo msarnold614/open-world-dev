@@ -146,3 +146,50 @@ body {
   background: rgba(255, 255, 255, 0.5);
   transform: scale(0.95);
 }
+
+
+/* Graphics settings */
+#graphics-toggle,
+#graphics-panel {
+  background: rgba(15, 23, 42, 0.82);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+}
+
+#graphics-toggle {
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#graphics-panel {
+  position: fixed;
+  z-index: 12;
+  top: 52px;
+  right: 12px;
+  width: min(260px, calc(100vw - 24px));
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.settings-title { font-weight: 700; margin-bottom: 10px; }
+.settings-row { display: block; margin-bottom: 5px; color: #cbd5e1; }
+#graphics-quality {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,.25);
+  background: #1e293b;
+  color: #fff;
+}
+.settings-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.settings-hint { margin-top: 10px; color: #cbd5e1; font-size: 11px; }
+
+@media (max-width: 560px) {
+  #hud { right: 10px; left: 10px; top: 10px; gap: 5px; flex-wrap: wrap; }
+  #fps, #camera-mode, #debug-toggle, #graphics-toggle { padding: 6px 7px; font-size: 11px; }
+  #camera-mode { min-width: 0; max-width: 145px; }
+}
