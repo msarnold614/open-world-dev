@@ -45,7 +45,7 @@ async function init() {
     fragmentShader:`
       precision highp float; varying vec2 vUv; uniform float uTime; uniform float uDay;
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.)),f.x),f.y);}
       float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+17.1;a*=.5;}return v;}
       void main(){
         float horizon=pow(1.0-abs(vUv.y-.5)*2.0,1.6);
@@ -59,10 +59,10 @@ async function init() {
         col=mix(col,cloud,clamp(opacity*(.35+.8*uDay),0.,.82));
         col+=light*mix(vec3(.015,.025,.07),vec3(.18,.19,.20),uDay)*.22;
         vec2 grid=vUv*vec2(900.,450.),cell=floor(grid),local=fract(grid)-.5;float r=hash(cell);
-        float star=1.-smoothstep(.012,.045,length(local-(vec2(hash(cell+4.1),hash(cell+8.7))-.5)*.72));
+        float star=1.-smoothstep(.012,.045,length(local-(vec2(hash(cell+vec2(4.1)),hash(cell+vec2(8.7)))-.5)*.72));
         float twinkle=.45+.55*sin(uTime*(1.4+r*4.)+r*40.);
         col+=mix(vec3(.55,.7,1.),vec3(1.,.91,.75),r)*star*twinkle*(1.-smoothstep(.12,.52,uDay))*(.35+r*1.8);
-        gl_FragColor=vec4(col,1.);#include <tonemapping_fragment>
+        gl_FragColor=vec4(col,1.);\n        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
@@ -76,7 +76,7 @@ async function init() {
     uniforms:{uMap:{value:andromedaTexture},uNight:{value:0}},
     transparent:true,depthWrite:false,side:THREE.DoubleSide,
     vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`uniform sampler2D uMap;uniform float uNight;varying vec2 vUv;void main(){vec4 t=texture2D(uMap,vUv);float l=max(max(t.r,t.g),t.b);float a=smoothstep(.008,.075,l)*uNight*.92;gl_FragColor=vec4(t.rgb*1.18,a);#include <tonemapping_fragment>
+    fragmentShader:`uniform sampler2D uMap;uniform float uNight;varying vec2 vUv;void main(){vec4 t=texture2D(uMap,vUv);float l=max(max(t.r,t.g),t.b);float a=smoothstep(.008,.075,l)*uNight*.92;gl_FragColor=vec4(t.rgb*1.18,a);\n      #include <tonemapping_fragment>
       #include <colorspace_fragment>}`
   });
   const galaxy=new THREE.Mesh(new THREE.PlaneGeometry(42,10),galaxyMaterial);galaxy.frustumCulled=false;scene.add(galaxy);
