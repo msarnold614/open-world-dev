@@ -42,9 +42,9 @@ async function init() {
   sunLight.shadow.camera.updateProjectionMatrix();
   // Keep the shadow attached to the capsule's contact point; excessive
   // normalBias makes small objects appear to float above their shadows.
-  sunLight.shadow.normalBias = 0.006;
-  sunLight.shadow.bias = -0.00006;
-  sunLight.shadow.radius = 3;
+  sunLight.shadow.normalBias = 0.02;
+  sunLight.shadow.bias = -0.0001;
+  sunLight.shadow.radius = 4;
   scene.add(sunLight);
 
   // --- Physics World ---
@@ -95,43 +95,6 @@ async function init() {
   capsuleMesh.receiveShadow = true;
   playerGroup.add(capsuleMesh);
 
-  // Soft contact shadow anchors the capsule visually to the ground. This
-  // complements the directional shadow map, especially at low shadow quality.
-  const contactCanvas = document.createElement('canvas');
-  contactCanvas.width = contactCanvas.height = 128;
-  const contactCtx = contactCanvas.getContext('2d');
-  const contactGradient = contactCtx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  contactGradient.addColorStop(0, 'rgba(10, 18, 12, 0.42)');
-  contactGradient.addColorStop(0.45, 'rgba(10, 18, 12, 0.22)');
-  contactGradient.addColorStop(1, 'rgba(10, 18, 12, 0)');
-  contactCtx.fillStyle = contactGradient;
-  contactCtx.fillRect(0, 0, 128, 128);
-  const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.65, 1.65),
-    new THREE.MeshBasicMaterial({
-      map: new THREE.CanvasTexture(contactCanvas),
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1
-    })
-  );
-  contactShadow.rotation.x = -Math.PI / 2;
-  contactShadow.position.y = 0.018;
-  contactShadow.renderOrder = 2;
-  scene.add(contactShadow);
-
-  // Simple visor to indicate forward direction (-Z in local space)
-  const visor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.18, 0.16),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 })
-  );
-  visor.position.set(0, 0.45, -CAP_RADIUS + 0.03);
-  // The visor is only a visual direction marker; it should not create a
-  // protruding shadow on the otherwise smooth capsule silhouette.
-  visor.castShadow = false;
-  playerGroup.add(visor);
   scene.add(playerGroup);
 
   // Keep camera reference attached conceptually via transform sync / modes
@@ -388,7 +351,6 @@ async function init() {
 
     if (cameraMode === 'first-person') {
       capsuleMesh.visible = false;
-      visor.visible = false;
       const forwardX = -Math.sin(playerYaw) * Math.cos(fpPitch);
       const forwardY = Math.sin(fpPitch);
       const forwardZ = -Math.cos(playerYaw) * Math.cos(fpPitch);
@@ -402,7 +364,6 @@ async function init() {
     }
 
     capsuleMesh.visible = true;
-    visor.visible = true;
 
     if (cameraMode === 'third-person-orbit') {
       const dist = 7.5;
@@ -503,15 +464,6 @@ async function init() {
     const syncedPos = playerBody.translation();
     playerGroup.position.set(syncedPos.x, syncedPos.y, syncedPos.z);
     playerGroup.rotation.y = playerYaw;
-    // The ground is at y=0. Scale and fade the contact shadow as the capsule
-    // rises, keeping it tight and dark when grounded and softer while jumping.
-    const capsuleBottom = syncedPos.y - CAP_HALF_HEIGHT - CAP_RADIUS;
-    const shadowHeight = Math.max(0, capsuleBottom);
-    contactShadow.position.set(syncedPos.x, 0.018, syncedPos.z);
-    const shadowScale = 1 + Math.min(shadowHeight * 0.16, 0.9);
-    contactShadow.scale.set(shadowScale, shadowScale, 1);
-    contactShadow.material.opacity = Math.max(0.12, 0.72 - shadowHeight * 0.16);
-
     // Keep the directional-light shadow camera centred on the player. The
     // fixed-size orthographic volume reduces shimmering and preserves detail
     // around the playable area instead of covering the entire world.
