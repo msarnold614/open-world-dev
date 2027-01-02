@@ -195,3 +195,6 @@ body {
   #camera-mode { min-width: 0; max-width: 145px; }
   #graphics-panel { max-height: calc(100vh - 80px); overflow-y: auto; }
 }
+
+.settings-slider { width:100%; accent-color:#93c5fd; margin:8px 0 4px; }
+#day-night-value { float:right; color:#93c5fd; font-variant-numeric:tabular-nums; }
