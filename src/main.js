@@ -35,44 +35,65 @@ async function init() {
   composer.passes[0].scene = scene;
   composer.passes[0].camera = camera;
 
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  pmremGenerator.compileEquirectangularShader();
-  const rgbeLoader = new RGBELoader();
-  const skyCache = new Map();
-  const skyAssets = {
-    day: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_05_puresky_1k.hdr',
-    night: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/qwantani_night_puresky_1k.hdr'
-  };
-  let skyMode = 'day';
-  async function setSky(mode) {
-    const selected = skyAssets[mode] ? mode : 'day';
-    skyMode = selected;
-    try {
-      let sky = skyCache.get(selected);
-      if (!sky) {
-        const hdr = await rgbeLoader.loadAsync(skyAssets[selected]);
-        hdr.mapping = THREE.EquirectangularReflectionMapping;
-        const environment = pmremGenerator.fromEquirectangular(hdr).texture;
-        sky = { hdr, environment };
-        skyCache.set(selected, sky);
-      }
-      if (skyMode !== selected) return;
-      scene.background = sky.hdr;
-      scene.environment = sky.environment;
-      hemiLight.intensity = selected === 'day' ? 0.7 : 0.22;
-      hemiLight.color.set(selected === 'day' ? 0xdbeafe : 0x9bb8e8);
-      hemiLight.groundColor.set(selected === 'day' ? 0x4b5563 : 0x101827);
-      sunLight.color.set(selected === 'day' ? 0xfff7e6 : 0x9bb8ff);
-      sunLight.intensity = selected === 'day' ? 2.2 : 0.22;
-      sunLight.position.set(selected === 'day' ? 16 : -8, selected === 'day' ? 24 : 12, 14);
-      sunLight.shadow.needsUpdate = true;
-    } catch (error) {
-      console.error(`Unable to load ${selected} Poly Haven HDRI:`, error);
-      scene.background = new THREE.Color(selected === 'day' ? 0x87ceeb : 0x071225);
-      scene.environment = null;
-    }
+  // Procedural sky dome: layered cloud-volume integration and animated star field.
+  scene.background = new THREE.Color(0x02040d);
+  scene.fog = new THREE.Fog(0x667b91,45,110);
+  const skyUniforms = { uTime:{value:0}, uDay:{value:0.58} };
+  const skyMaterial = new THREE.ShaderMaterial({
+    uniforms:skyUniforms, side:THREE.BackSide, depthWrite:false, depthTest:false,
+    vertexShader:`varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader:`
+      precision highp float; varying vec2 vUv; uniform float uTime; uniform float uDay;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
+      float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+17.1;a*=.5;}return v;}
+      void main(){
+        float horizon=pow(1.0-abs(vUv.y-.5)*2.0,1.6);
+        vec3 night=mix(vec3(.003,.006,.025),vec3(.015,.04,.09),horizon*.65);
+        vec3 day=mix(vec3(.12,.39,.73),vec3(.75,.84,.92),horizon);
+        vec3 col=mix(night,day,uDay);
+        // Approximate volumetric cloud scattering by integrating 14 noisy depth slices.
+        float opacity=0.,light=0.;float mask=smoothstep(.15,.7,horizon)*smoothstep(.06,.28,vUv.y);
+        for(int i=0;i<14;i++){float z=float(i)/14.;vec2 p=vUv*vec2(5.,2.8)+vec2(uTime*.008+z*.13,z*.31);float n=fbm(p+vec2(fbm(p*1.8),0.));float d=smoothstep(.48+z*.035,.78,n)*mask;float tr=1.-opacity;opacity+=d*tr*.105;light+=d*tr*(.55+.45*z);}
+        vec3 cloud=mix(vec3(.12,.17,.28),vec3(1.,.96,.88),uDay);
+        col=mix(col,cloud,clamp(opacity*(.35+.8*uDay),0.,.82));
+        col+=light*mix(vec3(.015,.025,.07),vec3(.18,.19,.20),uDay)*.22;
+        vec2 grid=vUv*vec2(900.,450.),cell=floor(grid),local=fract(grid)-.5;float r=hash(cell);
+        float star=1.-smoothstep(.012,.045,length(local-(vec2(hash(cell+4.1),hash(cell+8.7))-.5)*.72));
+        float twinkle=.45+.55*sin(uTime*(1.4+r*4.)+r*40.);
+        col+=mix(vec3(.55,.7,1.),vec3(1.,.91,.75),r)*star*twinkle*(1.-smoothstep(.12,.52,uDay))*(.35+r*1.8);
+        gl_FragColor=vec4(col,1.);#include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const skyDome=new THREE.Mesh(new THREE.SphereGeometry(180,48,32),skyMaterial);
+  skyDome.frustumCulled=false;skyDome.renderOrder=-1000;scene.add(skyDome);
+  // ESA/Hubble high-definition Andromeda panorama; visible after dusk.
+  const andromedaTexture=new THREE.TextureLoader().load('https://cdn.esahubble.org/archives/images/publicationjpg/heic2501a.jpg',
+    t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();},
+    undefined,e=>console.warn('Andromeda image failed to load',e));
+  const galaxyMaterial=new THREE.ShaderMaterial({
+    uniforms:{uMap:{value:andromedaTexture},uNight:{value:0}},
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform sampler2D uMap;uniform float uNight;varying vec2 vUv;void main(){vec4 t=texture2D(uMap,vUv);float l=max(max(t.r,t.g),t.b);float a=smoothstep(.008,.075,l)*uNight*.92;gl_FragColor=vec4(t.rgb*1.18,a);#include <tonemapping_fragment>
+      #include <colorspace_fragment>}`
+  });
+  const galaxy=new THREE.Mesh(new THREE.PlaneGeometry(42,10),galaxyMaterial);galaxy.frustumCulled=false;scene.add(galaxy);
+  let dayTime=14;
+  function applyDayNight(hour){
+    dayTime=THREE.MathUtils.clamp(Number(hour),0,24);
+    const daylight=THREE.MathUtils.smoothstep(Math.cos((dayTime-12)/12*Math.PI),-.22,.32);
+    skyUniforms.uDay.value=daylight;galaxyMaterial.uniforms.uNight.value=1-daylight;
+    hemiLight.intensity=THREE.MathUtils.lerp(.12,.82,daylight);
+    hemiLight.color.setRGB(THREE.MathUtils.lerp(.12,.78,daylight),THREE.MathUtils.lerp(.18,.86,daylight),THREE.MathUtils.lerp(.34,1,daylight));
+    hemiLight.groundColor.set(daylight>.5?0x53634b:0x080d1b);
+    sunLight.intensity=THREE.MathUtils.lerp(.08,2.25,daylight);
+    sunLight.color.set(daylight>.5?0xfff3d6:0x9dbbff);
+    scene.fog.color.set(daylight>.5?0x9bbbd0:0x10182a);
+    scene.background.set(daylight>.5?0x87aeca:0x030611);
+    sunLight.shadow.needsUpdate=true;
   }
-  setSky('day');
 
   // --- Lighting (Sunlight + Soft Shadows) ---
   const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.7);
@@ -97,6 +118,8 @@ async function init() {
   sunLight.shadow.bias = -0.0001;
   sunLight.shadow.radius = 4;
   scene.add(sunLight);
+
+  applyDayNight(dayTime);
 
   // --- Physics World ---
   const world = new RAPIER.World({ x: 0, y: -20, z: 0 });
@@ -167,7 +190,8 @@ async function init() {
   const qualitySelect = document.getElementById('graphics-quality');
   const shadowsToggle = document.getElementById('graphics-shadows');
   const antialiasToggle = document.getElementById('graphics-antialias');
-  const skySelect = document.getElementById('graphics-sky');
+  const dayNightSlider = document.getElementById('day-night-slider');
+  const dayNightValue = document.getElementById('day-night-value');
   const debugPanel = document.getElementById('debug-panel');
   const dbgCam = document.getElementById('dbg-cam');
   const dbgPos = document.getElementById('dbg-pos');
@@ -185,6 +209,8 @@ async function init() {
   let graphicsQuality = qualitySelect.value;
   let shadowsEnabled = shadowsToggle.checked;
   let antialiasEnabled = antialiasToggle.checked;
+  dayNightSlider.value = String(dayTime);
+  dayNightValue.textContent = '14:00';
   let respawnCount = 0;
   let playerYaw = 0;
   let orbitYaw = 0;
@@ -245,7 +271,7 @@ async function init() {
     antialiasEnabled = antialiasToggle.checked;
     applyGraphicsSettings();
   });
-  skySelect.addEventListener('change', () => setSky(skySelect.value));
+  dayNightSlider.addEventListener('input',()=>{const hour=Number(dayNightSlider.value);dayNightValue.textContent=`${String(Math.floor(hour)%24).padStart(2,'0')}:${String(Math.round(hour%1*60)).padStart(2,'0')}`;applyDayNight(hour);});
   applyGraphicsSettings();
 
   debugToggle.addEventListener('click', () => {
@@ -524,11 +550,17 @@ async function init() {
     const shadowCam = sunLight.shadow.camera;
     shadowCam.position.set(syncedPos.x, 0, syncedPos.z);
     shadowCam.updateMatrixWorld();
-    sunLight.position.set(syncedPos.x + 16, 24, syncedPos.z + 14);
+    const sunAngle=dayTime/24*Math.PI*2;
+    const sunHeight=Math.max(.12,Math.sin((dayTime-6)/12*Math.PI));
+    sunLight.position.set(syncedPos.x+Math.cos(sunAngle)*24,5+sunHeight*28,syncedPos.z+Math.sin(sunAngle)*24);
     sunLight.target.position.set(syncedPos.x, 0, syncedPos.z);
     sunLight.target.updateMatrixWorld();
 
     updateCamera(syncedPos, dt);
+    skyDome.position.copy(camera.position);
+    galaxy.position.copy(camera.position).add(new THREE.Vector3(-.55,.22,-.80).normalize().multiplyScalar(125));
+    galaxy.quaternion.copy(camera.quaternion);
+    skyUniforms.uTime.value+=dt;
 
     // Update Rapier debug wireframe when enabled
     if (debugOpen && dbgWire.checked) {
