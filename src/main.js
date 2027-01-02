@@ -30,15 +30,19 @@ async function init() {
   const sunLight = new THREE.DirectionalLight(0xfff7e6, 2.2);
   sunLight.position.set(16, 24, 14);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 70;
-  sunLight.shadow.camera.left = -25;
-  sunLight.shadow.camera.right = 25;
-  sunLight.shadow.camera.top = 25;
-  sunLight.shadow.camera.bottom = -25;
-  sunLight.shadow.radius = 4;
-  sunLight.shadow.bias = -0.0005;
+  // A tighter, player-following shadow frustum gives more useful texel density
+  // and avoids spending most of the shadow map on distant empty space.
+  sunLight.shadow.mapSize.set(1536, 1536);
+  sunLight.shadow.camera.near = 0.5;
+  sunLight.shadow.camera.far = 48;
+  sunLight.shadow.camera.left = -15;
+  sunLight.shadow.camera.right = 15;
+  sunLight.shadow.camera.top = 15;
+  sunLight.shadow.camera.bottom = -15;
+  sunLight.shadow.camera.updateProjectionMatrix();
+  sunLight.shadow.normalBias = 0.035;
+  sunLight.shadow.bias = -0.00015;
+  sunLight.shadow.radius = 3;
   scene.add(sunLight);
 
   // --- Physics World ---
@@ -117,6 +121,10 @@ async function init() {
   const fpsEl = document.getElementById('fps');
   const camSelect = document.getElementById('camera-mode');
   const debugToggle = document.getElementById('debug-toggle');
+  const graphicsToggle = document.getElementById('graphics-toggle');
+  const graphicsPanel = document.getElementById('graphics-panel');
+  const qualitySelect = document.getElementById('graphics-quality');
+  const shadowsToggle = document.getElementById('graphics-shadows');
   const debugPanel = document.getElementById('debug-panel');
   const dbgCam = document.getElementById('dbg-cam');
   const dbgPos = document.getElementById('dbg-pos');
@@ -130,6 +138,9 @@ async function init() {
   // --- State ---
   let cameraMode = camSelect.value;
   let debugOpen = false;
+  let graphicsOpen = false;
+  let graphicsQuality = qualitySelect.value;
+  let shadowsEnabled = shadowsToggle.checked;
   let respawnCount = 0;
   let playerYaw = 0;
   let orbitYaw = 0;
@@ -148,6 +159,40 @@ async function init() {
       orbitYaw = playerYaw;
     }
   });
+
+  function applyGraphicsSettings() {
+    const presets = {
+      low: { pixelRatio: 0.85, shadowSize: 768, shadowRadius: 2 },
+      medium: { pixelRatio: 1.25, shadowSize: 1536, shadowRadius: 3 },
+      high: { pixelRatio: 2, shadowSize: 2048, shadowRadius: 4 }
+    };
+    const preset = presets[graphicsQuality] || presets.medium;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = shadowsEnabled;
+    sunLight.castShadow = shadowsEnabled;
+    sunLight.shadow.radius = preset.shadowRadius;
+    if (sunLight.shadow.mapSize.x !== preset.shadowSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      sunLight.shadow.mapSize.set(preset.shadowSize, preset.shadowSize);
+      sunLight.shadow.needsUpdate = true;
+    }
+  }
+
+  graphicsToggle.addEventListener('click', () => {
+    graphicsOpen = !graphicsOpen;
+    graphicsPanel.hidden = !graphicsOpen;
+  });
+  qualitySelect.addEventListener('change', () => {
+    graphicsQuality = qualitySelect.value;
+    applyGraphicsSettings();
+  });
+  shadowsToggle.addEventListener('change', () => {
+    shadowsEnabled = shadowsToggle.checked;
+    applyGraphicsSettings();
+  });
+  applyGraphicsSettings();
 
   debugToggle.addEventListener('click', () => {
     debugOpen = !debugOpen;
@@ -416,6 +461,16 @@ async function init() {
     const syncedPos = playerBody.translation();
     playerGroup.position.set(syncedPos.x, syncedPos.y, syncedPos.z);
     playerGroup.rotation.y = playerYaw;
+
+    // Keep the directional-light shadow camera centred on the player. The
+    // fixed-size orthographic volume reduces shimmering and preserves detail
+    // around the playable area instead of covering the entire world.
+    const shadowCam = sunLight.shadow.camera;
+    shadowCam.position.set(syncedPos.x, 0, syncedPos.z);
+    shadowCam.updateMatrixWorld();
+    sunLight.position.set(syncedPos.x + 16, 24, syncedPos.z + 14);
+    sunLight.target.position.set(syncedPos.x, 0, syncedPos.z);
+    sunLight.target.updateMatrixWorld();
 
     updateCamera(syncedPos, dt);
 
