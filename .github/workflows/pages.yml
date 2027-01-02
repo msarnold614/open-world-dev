@@ -20,6 +20,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Resolve the branch name rather than the event's commit SHA.
+          # This also avoids checkout failures with repositories using SHA-256 object IDs.
+          ref: main
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
