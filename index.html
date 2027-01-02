@@ -7,10 +7,12 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Open World Dev</title>
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <canvas id="game"></canvas>
+
+    <div id="startup-error" role="alert" hidden style="position:fixed;z-index:1000;top:12px;left:12px;right:12px;padding:12px;background:#7f1d1d;color:white;border-radius:8px;font:14px/1.4 system-ui;white-space:pre-wrap"></div>
 
     <!-- FPS & HUD -->
     <div id="hud">
@@ -48,6 +50,6 @@
 
     <button id="jump-btn" type="button" aria-label="Jump">JUMP</button>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>
