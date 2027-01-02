@@ -450,4 +450,9 @@ async function init() {
 
 init().catch((err) => {
   console.error('Failed to initialize game:', err);
+  const panel = document.getElementById('startup-error');
+  if (panel) {
+    panel.hidden = false;
+    panel.textContent = 'Game failed to start: ' + (err?.stack || err?.message || String(err));
+  }
 });
