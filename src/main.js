@@ -128,7 +128,9 @@ async function init() {
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25 })
   );
   visor.position.set(0, 0.45, -CAP_RADIUS + 0.03);
-  visor.castShadow = true;
+  // The visor is only a visual direction marker; it should not create a
+  // protruding shadow on the otherwise smooth capsule silhouette.
+  visor.castShadow = false;
   playerGroup.add(visor);
   scene.add(playerGroup);
 
