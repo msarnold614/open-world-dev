@@ -23,7 +23,21 @@
         <option value="first-person">First Person</option>
         <option value="chase">Chase</option>
       </select>
+      <button id="graphics-toggle" type="button" aria-expanded="false">Graphics</button>
       <button id="debug-toggle" type="button">Debug</button>
+    </div>
+
+    <!-- Graphics settings -->
+    <div id="graphics-panel" hidden>
+      <div class="settings-title">Graphics settings</div>
+      <label class="settings-row" for="graphics-quality">Quality</label>
+      <select id="graphics-quality" aria-label="Graphics quality">
+        <option value="low">Low — smoother performance</option>
+        <option value="medium" selected>Medium — balanced</option>
+        <option value="high">High — sharper graphics</option>
+      </select>
+      <label class="settings-check"><input type="checkbox" id="graphics-shadows" checked /> Dynamic shadows</label>
+      <div class="settings-hint">Lower quality reduces rendering resolution and shadow-map cost.</div>
     </div>
 
     <!-- Debugger Panel -->
