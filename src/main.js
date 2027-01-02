@@ -437,10 +437,11 @@ async function init() {
     }
 
     if (debugOpen) {
+      const fmt = (n) => (Math.abs(n) < 0.005 ? 0 : n).toFixed(2);
       dbgCam.textContent = cameraMode;
-      dbgPos.textContent = `${syncedPos.x.toFixed(2)}, ${syncedPos.y.toFixed(2)}, ${syncedPos.z.toFixed(2)}`;
-      dbgVel.textContent = `${vel.x.toFixed(2)}, ${vel.y.toFixed(2)}, ${vel.z.toFixed(2)}`;
-      dbgSpd.textContent = `${Math.hypot(vel.x, vel.z).toFixed(2)} m/s`;
+      dbgPos.textContent = `${fmt(syncedPos.x)}, ${fmt(syncedPos.y)}, ${fmt(syncedPos.z)}`;
+      dbgVel.textContent = `${fmt(vel.x)}, ${fmt(vel.y)}, ${fmt(vel.z)}`;
+      dbgSpd.textContent = `${fmt(Math.hypot(vel.x, vel.z))} m/s`;
       dbgGnd.textContent = isGrounded ? 'true' : 'false';
     }
 
