@@ -384,7 +384,9 @@ async function init() {
     const currentVel = playerBody.linvel();
     isGrounded = checkGrounded(currentPos);
 
-    let velY = currentVel.y;
+    // Stop gravity from accumulating downward velocity while standing on the ground.
+    // Keep positive Y velocity so jumps and upward motion remain unaffected.
+    let velY = isGrounded ? Math.max(0, currentVel.y) : currentVel.y;
     if (jumpQueued) {
       if (isGrounded) {
         velY = JUMP_SPEED;
