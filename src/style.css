@@ -177,7 +177,8 @@ body {
 
 .settings-title { font-weight: 700; margin-bottom: 10px; }
 .settings-row { display: block; margin-bottom: 5px; color: #cbd5e1; }
-#graphics-quality {
+#graphics-quality,
+#graphics-sky {
   width: 100%;
   padding: 8px;
   border-radius: 6px;
@@ -192,4 +193,5 @@ body {
   #hud { right: 10px; left: 10px; top: 10px; gap: 5px; flex-wrap: wrap; }
   #fps, #camera-mode, #debug-toggle, #graphics-toggle { padding: 6px 7px; font-size: 11px; }
   #camera-mode { min-width: 0; max-width: 145px; }
+  #graphics-panel { max-height: calc(100vh - 80px); overflow-y: auto; }
 }
