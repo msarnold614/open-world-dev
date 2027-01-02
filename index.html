@@ -37,6 +37,12 @@
         <option value="high">High — sharper graphics</option>
       </select>
       <label class="settings-check"><input type="checkbox" id="graphics-shadows" checked /> Dynamic shadows</label>
+      <label class="settings-check"><input type="checkbox" id="graphics-antialias" checked /> Anti-aliasing (FXAA)</label>
+      <label class="settings-row" for="graphics-sky">Sky environment</label>
+      <select id="graphics-sky" aria-label="Sky environment">
+        <option value="day" selected>Day — partly cloudy</option>
+        <option value="night">Night — moonlit sky</option>
+      </select>
       <div class="settings-hint">Lower quality reduces rendering resolution and shadow-map cost.</div>
     </div>
 
