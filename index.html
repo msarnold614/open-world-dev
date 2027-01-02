@@ -38,11 +38,8 @@
       </select>
       <label class="settings-check"><input type="checkbox" id="graphics-shadows" checked /> Dynamic shadows</label>
       <label class="settings-check"><input type="checkbox" id="graphics-antialias" checked /> Anti-aliasing (FXAA)</label>
-      <label class="settings-row" for="graphics-sky">Sky environment</label>
-      <select id="graphics-sky" aria-label="Sky environment">
-        <option value="day" selected>Day — partly cloudy</option>
-        <option value="night">Night — moonlit sky</option>
-      </select>
+      <label class="settings-row" for="day-night-slider">Day / night cycle <span id="day-night-value">14:00</span></label>
+      <input id="day-night-slider" class="settings-slider" type="range" min="0" max="24" step="0.1" value="14" aria-label="Time of day" />
       <div class="settings-hint">Lower quality reduces rendering resolution and shadow-map cost.</div>
     </div>
 
